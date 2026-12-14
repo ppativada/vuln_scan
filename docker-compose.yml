@@ -1,0 +1,102 @@
+# Project Argus: local deployment (Milestone 1 services).
+# Usage: cp .env.example .env  (set a password)  &&  docker compose up -d --build
+# Later milestones add: qdrant (M2/M6), inference + model router (M4), sandbox runner (M5),
+# prometheus/grafana (monitoring). See docs/ARCHITECTURE.md.
+
+x-backend: &backend
+  build:
+    context: ./backend
+    args:
+      EXTRA_CA_CERT: ${EXTRA_CA_CERT:-}
+  image: argus-backend:${ARGUS_VERSION:-0.1.0}
+  env_file: .env
+  environment:
+    ARGUS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    ARGUS_REDIS_URL: redis://redis:6379/0
+    ARGUS_STORAGE_ROOT: /data
+  volumes:
+    - argus-data:/data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "argus.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${ARGUS_API_PORT:-8000}:8000"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/v1/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *backend
+    # The ingestion worker fetches untrusted repositories but never executes their code.
+    command: ["celery", "-A", "argus.worker.celery_app", "worker", "-Q", "ingestion",
+              "--concurrency", "${ARGUS_WORKER_CONCURRENCY:-2}", "--loglevel", "INFO"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A argus.worker.celery_app inspect ping -d celery@$$HOSTNAME --timeout 5 || exit 1"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+
+  dashboard:
+    build:
+      context: ./frontend
+      args:
+        EXTRA_CA_CERT: ${EXTRA_CA_CERT:-}
+    image: argus-dashboard:${ARGUS_VERSION:-0.1.0}
+    ports:
+      - "127.0.0.1:${ARGUS_DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  argus-data:
