@@ -1,11 +1,42 @@
-import { Anchor, Badge, Card, Code, Group, Stack, Table, Text, Title } from '@mantine/core';
-import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Anchor, Badge, Button, Card, Code, Group, Stack, Table, Text, Title } from '@mantine/core';
+import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import type { RepositoryVersion } from '../api/types';
 import { QueryState } from '../components/QueryState';
 import { formatBytes, formatDate, shortSha } from '../components/format';
 import { JobsTable } from './Jobs';
+
+function IndexControls({ v }: { v: RepositoryVersion }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const start = useMutation({
+    mutationFn: () => api.startIndex(v.id),
+    onSuccess: (job) => {
+      qc.invalidateQueries({ queryKey: ['versions', v.repository_id] });
+      navigate(`/jobs/${job.id}`);
+    },
+  });
+  const idx = v.source_index;
+  const color = idx?.status === 'ready' ? 'green' : idx?.status === 'failed' ? 'red' : 'blue';
+  return (
+    <Group gap="xs">
+      <Text size="sm">Source index:</Text>
+      {idx ? <Badge color={color} variant="light">{idx.status}</Badge> : <Badge color="gray" variant="outline">not indexed</Badge>}
+      {idx?.status === 'ready' && (
+        <Button component={Link} to={`/explorer/${v.id}`} size="xs" variant="light">
+          Explore code
+        </Button>
+      )}
+      {v.status === 'ready' && idx?.status !== 'running' && (
+        <Button size="xs" variant="subtle" loading={start.isPending} onClick={() => start.mutate()}>
+          {idx ? 'Rebuild index' : 'Build index'}
+        </Button>
+      )}
+      {start.error && <Text size="xs" c="red">{(start.error as Error).message}</Text>}
+    </Group>
+  );
+}
 
 function VersionCard({ v }: { v: RepositoryVersion }) {
   const langs = Object.entries(v.language_stats ?? {}).sort((a, b) => b[1].bytes - a[1].bytes);
@@ -24,6 +55,7 @@ function VersionCard({ v }: { v: RepositoryVersion }) {
         <Text size="sm">
           {v.commit_subject} <Text span c="dimmed">— {v.commit_author}, {formatDate(v.commit_date)}</Text>
         </Text>
+        <IndexControls v={v} />
         <Table withRowBorders={false} verticalSpacing={2}>
           <Table.Tbody>
             <Table.Tr><Table.Td w={200}>Files</Table.Td><Table.Td>{v.file_count} ({v.php_file_count} PHP), {formatBytes(v.size_bytes)}</Table.Td></Table.Tr>

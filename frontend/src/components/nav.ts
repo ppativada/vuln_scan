@@ -8,7 +8,7 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { label: 'Overview', path: '/' },
   { label: 'Projects', path: '/projects' },
-  { label: 'Repository Explorer', path: '/explorer', milestone: 2 },
+  { label: 'Repository Explorer', path: '/explorer' },
   { label: 'Analysis Jobs', path: '/jobs' },
   { label: 'Vulnerability Findings', path: '/findings', milestone: 3 },
   { label: 'AI Research History', path: '/ai-research', milestone: 4 },
@@ -17,5 +17,5 @@ export const NAV: NavItem[] = [
   { label: 'CVE & Disclosure', path: '/disclosure', milestone: 7 },
   { label: 'GPU Monitoring', path: '/gpus', milestone: 4 },
   { label: 'Model Management', path: '/models', milestone: 4 },
-  { label: 'System Settings', path: '/settings', milestone: 2 },
+  { label: 'System Settings', path: '/settings', milestone: 3 },
 ];

@@ -1,0 +1,12 @@
+{
+  "packages": [
+    {"name": "acme/lib", "version": "1.2.3", "type": "library",
+     "source": {"type": "git", "url": "https://github.com/acme/lib.git", "reference": "abc123"},
+     "license": ["MIT"], "require": {"php": ">=7.4", "psr/log": "^1.0"}},
+    {"name": "psr/log", "version": "1.1.4", "type": "library", "license": ["MIT"],
+     "dist": {"type": "zip", "url": "https://example.invalid/psr-log.zip", "reference": "d49695b"}}
+  ],
+  "packages-dev": [
+    {"name": "phpunit/phpunit", "version": "9.6.19", "type": "library", "license": ["BSD-3-Clause"]}
+  ]
+}

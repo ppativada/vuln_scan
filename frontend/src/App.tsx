@@ -8,6 +8,10 @@ import { Overview } from './pages/Overview';
 import { ProjectDetail } from './pages/ProjectDetail';
 import { Projects } from './pages/Projects';
 import { RepositoryDetail } from './pages/RepositoryDetail';
+import { ExplorerHome } from './pages/explorer/ExplorerHome';
+import { FileView } from './pages/explorer/FileView';
+import { FunctionView } from './pages/explorer/FunctionView';
+import { VersionExplorer } from './pages/explorer/VersionExplorer';
 
 export function App() {
   return (
@@ -19,6 +23,10 @@ export function App() {
         <Route path="repositories/:repositoryId" element={<RepositoryDetail />} />
         <Route path="jobs" element={<Jobs />} />
         <Route path="jobs/:jobId" element={<JobDetail />} />
+        <Route path="explorer" element={<ExplorerHome />} />
+        <Route path="explorer/:versionId" element={<VersionExplorer />} />
+        <Route path="explorer/:versionId/files/:fileId" element={<FileView />} />
+        <Route path="explorer/:versionId/functions/:functionId" element={<FunctionView />} />
         {NAV.filter((n) => n.milestone).map((n) => (
           <Route key={n.path} path={n.path.slice(1)} element={<NotImplemented title={n.label} milestone={n.milestone!} />} />
         ))}

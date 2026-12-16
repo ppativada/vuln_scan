@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from argus.core.errors import JobCancelled, JobError
 
-class IngestionError(Exception):
+__all__ = ["GitCommandError", "IngestionError", "JobCancelled", "SourcePolicyError"]
+
+
+class IngestionError(JobError):
     """An expected, user-reportable ingestion failure (bad URL, unknown ref, too large...)."""
 
 
@@ -10,8 +14,4 @@ class SourcePolicyError(IngestionError):
 
 
 class GitCommandError(IngestionError):
-    pass
-
-
-class JobCancelled(Exception):
     pass

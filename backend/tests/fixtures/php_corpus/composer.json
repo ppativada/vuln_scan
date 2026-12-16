@@ -1,0 +1,6 @@
+{
+  "name": "acme/corpus",
+  "type": "wordpress-plugin",
+  "require": {"php": ">=7.4", "ext-json": "*", "acme/lib": "^1.2"},
+  "require-dev": {"phpunit/phpunit": "^9.6"}
+}

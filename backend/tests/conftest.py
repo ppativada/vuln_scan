@@ -38,7 +38,9 @@ from argus.api.deps import get_dispatcher  # noqa: E402
 from argus.api.main import create_app  # noqa: E402
 from argus.core.config import get_settings  # noqa: E402
 from argus.db.session import get_engine, get_sessionmaker  # noqa: E402
+from argus.indexing.pipeline import IndexingPipeline  # noqa: E402
 from argus.ingestion.pipeline import IngestionPipeline  # noqa: E402
+from argus.services.indexing import index_after_ingest  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -87,18 +89,32 @@ def session_factory():  # type: ignore[no-untyped-def]
 
 
 class SyncDispatcher:
-    """Runs ingestion inline instead of via Celery; records what was dispatched."""
+    """Runs jobs inline instead of via Celery; records what was dispatched.
 
-    def __init__(self, run: bool = True) -> None:
+    Mirrors the worker: a successful ingestion chains an indexing job when ``chain_index``.
+    """
+
+    def __init__(self, run: bool = True, chain_index: bool = False) -> None:
         self.run = run
+        self.chain_index = chain_index
         self.dispatched: list[uuid.UUID] = []
+        self.indexed: list[uuid.UUID] = []
         self.revoked: list[str] = []
 
     def dispatch_ingest(self, job_id: uuid.UUID) -> str:
         self.dispatched.append(job_id)
         if self.run:
             IngestionPipeline(get_settings(), get_sessionmaker()).run(job_id)
+            if self.chain_index:
+                with get_sessionmaker()() as s:
+                    index_after_ingest(s, job_id, self)
         return f"sync-{job_id}"
+
+    def dispatch_index(self, job_id: uuid.UUID) -> str:
+        self.indexed.append(job_id)
+        if self.run:
+            IndexingPipeline(get_settings(), get_sessionmaker()).run(job_id)
+        return f"sync-index-{job_id}"
 
     def revoke(self, task_id: str) -> None:
         self.revoked.append(task_id)

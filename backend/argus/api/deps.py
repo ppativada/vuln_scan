@@ -24,6 +24,7 @@ def settings_dep() -> Settings:
 
 class JobDispatcher(Protocol):
     def dispatch_ingest(self, job_id: uuid.UUID) -> str | None: ...
+    def dispatch_index(self, job_id: uuid.UUID) -> str | None: ...
     def revoke(self, task_id: str) -> None: ...
 
 
@@ -32,6 +33,11 @@ class CeleryDispatcher:
         from argus.worker.tasks import ingest_repository
 
         return str(ingest_repository.delay(str(job_id)).id)
+
+    def dispatch_index(self, job_id: uuid.UUID) -> str | None:
+        from argus.worker.tasks import index_source
+
+        return str(index_source.delay(str(job_id)).id)
 
     def revoke(self, task_id: str) -> None:
         from argus.worker.celery_app import celery_app

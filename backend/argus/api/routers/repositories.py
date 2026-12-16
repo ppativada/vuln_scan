@@ -136,7 +136,7 @@ def ingest(
         ref = validate_ref(body.ref)
     except SourcePolicyError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-    job = job_svc.create_ingest_job(db, repo.project_id, repo.id, ref)
+    job = job_svc.create_ingest_job(db, repo.project_id, repo.id, ref, index=body.index)
     db.commit()
     try:
         job.celery_task_id = dispatcher.dispatch_ingest(job.id)

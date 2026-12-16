@@ -23,7 +23,7 @@ export function Layout() {
               PHP vulnerability research
             </Text>
           </Group>
-          <Badge variant="outline">v0.1 · Milestone 1</Badge>
+          <Badge variant="outline">v0.2 · Milestone 2</Badge>
         </Group>
       </AppShell.Header>
       <AppShell.Navbar p="xs">

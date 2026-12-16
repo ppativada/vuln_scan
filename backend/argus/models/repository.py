@@ -22,6 +22,7 @@ from argus.models.enums import RefType, SourceType, VersionStatus
 
 if TYPE_CHECKING:
     from argus.models.project import Project
+    from argus.models.source import SourceIndex
 
 
 class Repository(UUIDPrimaryKey, Timestamps, Base):
@@ -101,3 +102,6 @@ class RepositoryVersion(UUIDPrimaryKey, Timestamps, Base):
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     repository: Mapped[Repository] = relationship(back_populates="versions")
+    source_index: Mapped[SourceIndex | None] = relationship(
+        viewonly=True, lazy="selectin", uselist=False
+    )
