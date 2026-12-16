@@ -40,10 +40,11 @@ export function Overview() {
       </QueryState>
       <QueryState isLoading={stats.isLoading} error={stats.error}>
         {s && (
-          <SimpleGrid cols={{ base: 2, md: 5 }}>
+          <SimpleGrid cols={{ base: 2, md: 6 }}>
             <Stat label="Projects" value={s.projects} />
             <Stat label="Repositories" value={s.repositories} />
             <Stat label="Ingested versions" value={s.repository_versions} />
+            <Stat label="Indexed versions" value={s.indexed_versions} />
             <Stat label="Active jobs" value={active} />
             <Stat label="Failed jobs" value={s.jobs_by_status.failed ?? 0} />
           </SimpleGrid>

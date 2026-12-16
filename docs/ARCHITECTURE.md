@@ -48,10 +48,11 @@
 | `schemas/` | Pydantic API contracts |
 | `services/` | DB operations shared by API and worker (projects, repositories, jobs) |
 | `ingestion/` | URL/ref policy, hardened git client, metadata collection, the pipeline |
+| `indexing/` | PHP extractor client, parse cache, file discovery, symbol table and resolver, framework models, Composer analysis, the indexing pipeline (M2) |
 | `worker/` | Celery app + tasks (thin wrappers around pipelines) |
 | `api/` | FastAPI app, routers, dependencies (incl. the swappable job dispatcher) |
 
-Later milestones add sibling packages: `php/` (parsing, indexing), `graph/`, `analyzers/`,
+Later milestones add sibling packages: `graph/`, `analyzers/`,
 `ai/` (router, agents), `sandbox/`, `intel/`, `reporting/`.
 
 ## 4. Ingestion pipeline (Milestone 1)
@@ -72,6 +73,33 @@ If the same commit was already ingested and its snapshot exists, stages 3–5 ar
 `skipped` and the existing version is reused. Unchanged repositories are never re-downloaded.
 Cancellation is checked at every stage boundary.
 
+## 4b. Source indexing (Milestone 2)
+
+```
+snapshot ──discover──► PHP files (+SHA-256) ──cache miss──► php argus-extract.php (nikic/php-parser)
+                                   │                                  │ JSON per file
+                                   └─────── cache hit ◄── index-cache/<extractor>/<sha256>.json.gz
+pass 1: files, classes, functions ──► Postgres   +  in-memory symbol table (declarations only)
+pass 2: per file, resolve calls / callbacks / includes / registrations against the symbol table ──► Postgres
+then:   framework detection (AST evidence + manifest hint), composer.json/lock ──► Postgres
+```
+
+Stages: `prepare`, `discover_files`, `parse`, `store_symbols`, `resolve_relationships`,
+`detect_frameworks`, `analyze_composer`, `finalize`. Each is visible live on the job page.
+A failed or cancelled run deletes its partial rows and marks the index `failed`; a failure in
+`prepare` (e.g. PHP missing) leaves a previous good index untouched.
+
+Questions the index answers through the API (spec, Module 2):
+
+| Question | Endpoint |
+|---|---|
+| Where is this function defined? | `GET /repository-versions/{v}/search?q=`, `/functions?q=` |
+| Which functions call it? | `GET /source-functions/{id}` (`callers`), `/reachability?direction=callers` |
+| Which routes invoke it? | `/reachability?direction=callers` → `entry_points` (hooks, AJAX, REST, routes whose callback reaches it) |
+| Where does its data originate? | `globals` on the function, `GET /repository-versions/{v}/inputs` (superglobal reads) |
+| What processes its arguments? / Does it reach a sensitive operation? | `/reachability?direction=callees` lists reachable project functions and the built-in/external calls at the leaves (e.g. `unserialize`) |
+| What security checks are applied along the path? | registrations carry `permission_callback`, capability, nonce-related hooks as written; real control modelling is M3 |
+
 ## 5. Decisions
 
 | # | Decision | Why / trade-off |
@@ -85,13 +113,19 @@ Cancellation is checked at every stage boundary.
 | D7 | Source allow-list (https + known public forges) | Prevents SSRF, local-file reads and command-running git transports (`ext::`) |
 | D8 | Framework detection in M1 is a *hint* with evidence | Real framework modelling needs the AST (M2) |
 | D9 | Mantine component library for the dashboard | Mature, accessible, no CSS framework lock-in |
+| D10 | nikic/PHP-Parser in a PHP subprocess, not a Python PHP parser | It is the reference PHP parser (exact name resolution, error recovery, PHP 8.4 syntax). Python talks to it over JSON lines in batches; cost is one PHP process per 200 files |
+| D11 | Parse inside the worker container (separate process with limits), not a separate sandbox | Parsing never executes repository code, so the M5 execution sandbox isn't needed for it. Risk is limited to parser bugs (memory/time), contained by memory limit, per-batch timeout and file-by-file retry. Revisit if a parser vulnerability appears |
+| D12 | Tree-sitter deferred | The spec lists it for fast structural search. PHP-Parser already gives exact, resolved structure at ~40 files/s on few cores, so tree-sitter would be a second parser to keep consistent. Reconsider for M3 pattern search if Semgrep isn't enough |
+| D13 | Incremental = content-addressed parse cache + per-version row rebuild | Parsing is the expensive part and is reused across commits by file SHA-256; DB rows are rewritten per version so each version's index is complete and independent (simple deletes, no cross-version references) |
+| D14 | Call graph stores *every* call site, including unresolved ones, with `target`, `resolution` and `confidence` | Unresolved calls (`$wpdb->query`, dynamic calls) are often what matters for security; hiding them would hide evidence. Nothing is linked by guesswork above 0.4 confidence |
+| D15 | Framework knowledge as code (`indexing/frameworks.py`), not config files | Small, testable models for WordPress, Laravel, Symfony, Drupal. M3's source/sink/sanitizer models will be data-driven rule files |
 
 ## 6. Implementation plan
 
 | Milestone | Scope | Acceptance |
 |---|---|---|
 | **M1 Foundation** ✅ | structure, compose, FastAPI, Postgres, Redis, Celery, dashboard, ingestion | register a public PHP repo, ingest a specific commit, monitor the job |
-| M2 PHP intelligence | nikic/PHP-Parser runner (in a container, PHP CLI), tree-sitter index, `source_files`, `source_functions`, `call_graph_edges`, framework detection, Composer deps, content-hash incremental indexing, Repository Explorer page | parse a repo into a searchable structured representation |
+| **M2 PHP intelligence** ✅ | nikic/PHP-Parser extractor, source index tables, call graph with confidence, includes, inputs, framework entry points and detection, Composer deps, content-hash incremental indexing, Repository Explorer (tree-sitter deferred, D12) | parse a repo into a searchable structured representation |
 | M3 Static analysis | adapters for Semgrep, Psalm (taint), PHPStan + custom rules, with normalisation, evidence, tool versions, dedup, and the source/sink/sanitizer model | multiple tools → normalised traceable findings |
 | M4 Local AI | GPU discovery (NVML), per-GPU inference services (vLLM), router, typed agent contracts, model_runs/agent_runs, benchmark tool, GPU and model pages | candidates investigated by local models with saved evidence |
 | M5 Dynamic analysis | sandbox runner (no network, resource limits), PHP version detection, Composer install, DB provisioning, PHPUnit and Xdebug coverage | controlled tests with reproducible evidence |

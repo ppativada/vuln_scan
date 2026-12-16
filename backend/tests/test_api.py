@@ -97,6 +97,7 @@ def test_ingest_specific_commit_and_monitor(client, local_repo, dispatcher: Sync
         "projects": 1,
         "repositories": 1,
         "repository_versions": 1,
+        "indexed_versions": 0,
         "jobs_by_status": {"succeeded": 1},
     }
 

@@ -1,66 +1,83 @@
 # Implementation status
 
-_Last updated: 2026-12-14. Milestone 1 complete. Milestone 2 not started._
+_Last updated: 2026-12-16. Milestone 2 complete (pending review). Milestone 3 not started._
 
 ## Milestone 1: Foundation ✅
 
-Acceptance criterion: *a user can register a public PHP repository, ingest a specific commit
-and monitor the ingestion job.* **Met and verified** (details below).
+Acceptance criterion met and verified on 2026-12-14 (see git history of this file for the
+detailed M1 test record): register a public PHP repository, ingest a specific commit, monitor
+the job.
+
+## Milestone 2: PHP intelligence ✅
+
+Acceptance criterion: *ARGUS can parse a PHP repository and produce a searchable structured
+representation of its source code.* **Met and verified** (details below).
 
 | Component | Status |
 |---|---|
-| Project structure, config, JSON logging | done |
-| PostgreSQL models + Alembic migration 0001 (upgrade/downgrade tested) | done |
-| FastAPI: projects, repositories, versions, ingest, jobs (list/get/cancel), health, stats, OpenAPI | done |
-| Celery worker + Redis broker, durable job/stage state in Postgres | done |
-| Ingestion: allow-listed https sources, commit/tag/branch/HEAD, shallow fetch, snapshot, metadata, dedup, cancel, limits | done |
-| React/TypeScript/Mantine dashboard: Overview, Projects, Project, Repository, Jobs, Job detail | done |
-| Docker Compose (postgres, redis, migrate, api, worker, dashboard) with health checks | done |
-| Docs, `.env.example`, backup script, environment check script | done |
+| PHP extractor: nikic/php-parser 5.10, name resolution, error recovery, parse-only | done |
+| Extracted: files, namespaces, imports, classes/interfaces/traits/enums, functions/methods/closures, params, return types, calls (function/method/static/new), literal argument summaries, includes, superglobals, `global`, attributes, doc annotations, branch/loop/return/try metrics | done |
+| Tables + migration 0002 (upgrade/downgrade tested) | done |
+| Call graph: namespace fallback, aliases, hierarchy, traits, `$this`/`self`/`static`/`parent`, local type inference, callbacks into built-ins, confidence + resolution per edge | done |
+| Include resolution (`__DIR__`, `dirname(__FILE__)`, `plugin_dir_path`, relative, constant-prefixed suffix match) | done |
+| Framework entry points: WordPress, Laravel, Symfony, Drupal (hooks) | done |
+| Framework detection v2 (AST evidence + manifest hints, scored with evidence) | done |
+| Composer dependency analysis (json + lock, direct/transitive, required_by) | done |
+| Incremental indexing by content hash (parse cache) | done |
+| `index_source` job: stages, progress, cancel, failure clean-up, auto-queue after ingestion | done |
+| API: index, files, content, classes, functions, function detail, reachability, calls, entry points, inputs, dependencies, search | done |
+| Dashboard: Repository Explorer (summary, files, symbols, entry points, inputs, call search), file view, function view with reachability | done |
+| Tree-sitter index | deferred (ARCHITECTURE.md D12) |
+| Repository discovery (GitHub/GitLab/WordPress.org/Packagist search) | not started; moved to a later milestone |
 
-## Test results (2026-12-14, cloud build container)
+## Test results (2026-12-16, cloud build container, no GPU)
 
 | Suite | Result |
 |---|---|
-| Backend `pytest` (PostgreSQL 16, real migrations) | **79 passed**, 0 failed. 92% line coverage of `argus/` (Celery wrapper modules are covered by the live runs below, not by pytest) |
-| Including network test: real GitHub repo `WordPress/hello-dolly` @ `5a6f8b3c…cdb6` | passed |
+| Backend `pytest -m "not network"` (PostgreSQL 16, real migrations, real PHP 8.3 + extractor) | **111 passed**, 0 failed. 92% line coverage of `argus/` |
+| Network tests: hello-dolly ingest; WordPress Importer 0.9.7 ingest + auto-index | **2 passed**. 246 files, 0 parse errors, 5,471 call sites, 64% resolved to project code or PHP built-ins, framework `wordpress`, in 2.9 s |
 | `ruff check`, `ruff format --check`, `mypy --strict argus` | clean |
-| Frontend `vitest` (4 tests), `tsc -b`, `oxlint`, `vite build` | all pass |
-| Live run (native uvicorn + Celery + Redis + Postgres): `WordPress/wordpress-importer` @ tags `0.9.7` and `0.9.6` | succeeded: 356 files / 246 PHP, wordpress-plugin, GPL-2.0-or-later, PHP >=7.2 |
-| Live run: unknown tag | failed cleanly at `resolve_ref` with a readable error |
-| Docker Compose run (all 6 services healthy, backend as uid 10001): ingest `hello-dolly` @ pinned commit through the dashboard's nginx → API → Celery | succeeded |
+| Frontend `vitest` (8 tests), `tsc -b`, `oxlint`, `vite build` | all pass |
+| Live run (native uvicorn + Celery + Redis + Postgres + Vite): ingest WordPress Importer through the API, Celery chains indexing on the `indexing` queue | succeeded; Explorer pages checked with Playwright screenshots |
+| Scale run: WordPress core 6.7.1 | 1,644 files, 0 parse errors, 11,068 functions/methods, 111,451 call sites (71% resolved to project code, 24% PHP built-ins, 3% unresolved), 1,654 entry points, 39 s, 122 MB peak RSS; re-index from cache 26 s |
+| Docker Compose run (postgres, redis, migrate, api, worker as uid 10001) | ingest + auto-index of the fixture corpus succeeded; the "must never run" file was not created |
 
 ### How the Docker verification differed from production (be aware)
 
-The sandbox can't reach Debian apt mirrors, so the **production `backend/Dockerfile`
-(python:3.12-slim + `apt-get install git`) was not built here**. The stack was verified with an
-equivalent sandbox-only Dockerfile based on `python:3.12` (which already contains git). Every
-other step was identical. The worker reached GitHub through a sandbox-only proxy relay. The
-first build on the target server confirms the slim image.
+The sandbox still can't reach Debian apt mirrors, so the production `backend/Dockerfile`
+(python:3.12-slim + `apt-get install git php-cli`) was **not built here**. The compose run used a
+sandbox-only image: same `composer:2` stage for the extractor, `python:3.12-bookworm` base with
+the PHP 8.3 binary copied from `php:8.3-cli-bookworm`. The first build on the server confirms
+the slim image (Debian's `php-cli` includes the tokenizer extension the parser needs).
 
 ## Known issues / limitations
 
 - No API authentication. Bind to localhost only (the default).
-- Framework detection is heuristic (manifests and headers) until the M2 AST work.
-- Abbreviated commit SHAs are rejected by design. Use 40-char SHAs, tags, or branches.
-- No GitHub/GitLab API metadata yet (stars, topics, releases list) and no discovery/search
-  crawler. Ingestion is from a given URL only (discovery is part of Module 1, scheduled with M2).
-- No global disk quota across repositories.
-- Progress updates by polling (1–3 s), not push.
-- No GPU code exists yet, and nothing GPU-related has been measured (no GPU in the build environment).
+- Call graph is syntactic: no data flow yet (M3 taint analysis). Method calls on receivers of
+  unknown type are linked only when the method name is unique (confidence 0.4) and never when
+  ambiguous. Property types (`$this->repo->save()`) aren't inferred yet.
+- WordPress dynamic hook names (`'wp_ajax_' . $action`) are recorded with no name; core's
+  `admin-ajax.php` dispatch is not modelled.
+- Laravel route groups/middleware and Symfony YAML/XML routes and Drupal `*.routing.yml` aren't
+  parsed yet; Magento has detection only.
+- Files over 2 MB are listed but not parsed (configurable).
+- Index rows are rebuilt per version (parse results are cached). Very large monorepos
+  (>60k PHP files) are refused by default (`ARGUS_INDEX_MAX_FILES`).
+- No GPU code exists yet, and nothing GPU-related has been measured.
 
-## Next tasks (Milestone 2: PHP intelligence)
+## Next tasks (Milestone 3: static analysis)
 
-1. Add a PHP analysis container (PHP CLI + nikic/PHP-Parser) run with no network and resource
-   limits. It emits JSON ASTs and symbol tables for a snapshot.
-2. Tables `source_files` (content hash), `source_functions`, `call_graph_edges`, plus
-   classes/namespaces/includes/superglobal uses, all FK'd to `repository_versions`.
-3. Tree-sitter PHP indexer for fast structural search. Incremental by content hash.
-4. Framework detection v2 (WordPress hooks/AJAX/REST registrations, Laravel routes, Symfony
-   controllers) and Composer lockfile dependency graph.
-5. Repository Explorer page (files, symbols, callers/callees) and a `parse` job type.
-6. Repository discovery (GitHub/GitLab/WordPress.org/Packagist) with rate limiting.
+1. Source/sink/sanitizer model files (WordPress first: `$_GET`/`$_POST`, `$wpdb->query`,
+   `echo`, `unserialize`, `include`…, `esc_*`, `sanitize_*`, `prepare`), with positive and
+   negative test cases.
+2. Interprocedural taint propagation over `call_graph_edges` (+ argument summaries) → `taint_paths`.
+3. Adapters for Semgrep, Psalm (taint mode) and PHPStan: sandboxed runs, normalised findings,
+   original evidence, tool versions, dedup → `static_findings`, `vulnerability_candidates` (state
+   `OBSERVATION`/`CANDIDATE` only).
+4. Security controls: capability checks, nonces (not treated as authorization), REST
+   permission callbacks → `security_controls`.
+5. Findings pages in the dashboard.
 
 ## Architectural decisions
 
-See docs/ARCHITECTURE.md §5 (D1–D9).
+See docs/ARCHITECTURE.md §5 (D1–D15).

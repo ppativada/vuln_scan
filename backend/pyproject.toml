@@ -1,6 +1,6 @@
 [project]
 name = "argus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Project Argus: locally hosted PHP vulnerability research platform (Milestone 1: foundation)"
 requires-python = ">=3.12"
 dependencies = [

@@ -1,0 +1,14 @@
+{
+  "name": "argus/php-indexer",
+  "description": "Project Argus PHP source extractor (parse-only; never executes analysed code)",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "php": ">=8.1",
+    "nikic/php-parser": "^5.4"
+  },
+  "config": {
+    "optimize-autoloader": true,
+    "sort-packages": true
+  }
+}

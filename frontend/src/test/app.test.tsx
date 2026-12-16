@@ -30,7 +30,7 @@ describe('dashboard', () => {
       if (url.endsWith('/health'))
         return json({ status: 'ok', version: '0.1.0', components: [{ name: 'postgres', ok: true, detail: null }] });
       if (url.endsWith('/stats'))
-        return json({ projects: 3, repositories: 7, repository_versions: 11, jobs_by_status: { failed: 2 } });
+        return json({ projects: 3, repositories: 7, repository_versions: 11, indexed_versions: 4, jobs_by_status: { failed: 2 } });
       return json({ items: [], total: 0, limit: 100, offset: 0 });
     });
     renderAt('/');

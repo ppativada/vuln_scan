@@ -8,7 +8,7 @@ x-backend: &backend
     context: ./backend
     args:
       EXTRA_CA_CERT: ${EXTRA_CA_CERT:-}
-  image: argus-backend:${ARGUS_VERSION:-0.1.0}
+  image: argus-backend:${ARGUS_VERSION:-0.2.0}
   env_file: .env
   environment:
     ARGUS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
@@ -72,8 +72,9 @@ services:
 
   worker:
     <<: *backend
-    # The ingestion worker fetches untrusted repositories but never executes their code.
-    command: ["celery", "-A", "argus.worker.celery_app", "worker", "-Q", "ingestion",
+    # The worker fetches untrusted repositories and parses their PHP (nikic/php-parser), but
+    # never executes their code.
+    command: ["celery", "-A", "argus.worker.celery_app", "worker", "-Q", "ingestion,indexing",
               "--concurrency", "${ARGUS_WORKER_CONCURRENCY:-2}", "--loglevel", "INFO"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -89,7 +90,7 @@ services:
       context: ./frontend
       args:
         EXTRA_CA_CERT: ${EXTRA_CA_CERT:-}
-    image: argus-dashboard:${ARGUS_VERSION:-0.1.0}
+    image: argus-dashboard:${ARGUS_VERSION:-0.2.0}
     ports:
       - "127.0.0.1:${ARGUS_DASHBOARD_PORT:-8080}:80"
     depends_on:

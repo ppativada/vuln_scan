@@ -33,12 +33,29 @@ Ingestion treats every repository as hostile input:
   capabilities dropped. Ports bind to localhost only.
 * **Secrets**: none in source. Configuration comes from `.env` (git-ignored).
 
+## Parsing untrusted code (Milestone 2)
+
+* The worker parses repository PHP with nikic/PHP-Parser in a separate `php` process. The
+  extractor reads the file as text and builds an AST; it never `include`s, `eval`s or runs
+  any of it. A test plants a file that would write `ARGUS_EXECUTED` if it ever ran and checks
+  that it never appears (in pytest and in the Docker Compose check).
+* The PHP process runs with `auto_prepend_file`/`auto_append_file` disabled, a memory limit
+  (`ARGUS_PHP_EXTRACTOR_MEMORY_LIMIT`) and a wall-clock limit per batch. A batch that crashes
+  or times out is retried file by file and the bad file is recorded as an error.
+* Files over `ARGUS_INDEX_MAX_FILE_BYTES` are listed but not parsed; symlinks are never
+  followed; the number of files per version is capped.
+* Composer is never run on analysed repositories: `composer.json`/`composer.lock` are read
+  as JSON only. Composer runs only at image build time, on Argus's own pinned manifest.
+* The dashboard shows analysed source as text (never HTML), and the content endpoint serves
+  `text/plain` with `nosniff` and a `default-src 'none'` CSP, only for paths inside the
+  version's snapshot.
+
 ## Known gaps (tracked in IMPLEMENTATION_STATUS.md)
 
 * The API has no authentication or authorisation yet. Keep it on localhost.
-* The ingestion worker shares a network with the database. Later milestones run any code
-  execution (PHP parsing of untrusted files, dynamic tests) in separate network-isolated
-  sandboxes, never in the API/worker containers.
+* The worker shares a network with the database. It parses untrusted PHP (Milestone 2) but
+  does not execute it (see "Parsing untrusted code" below). Dynamic tests (Milestone 5) will
+  run in separate network-isolated sandboxes, never in the API/worker containers.
 * Total disk usage across repositories isn't capped yet (only per repository).
 
 ## Reporting a problem in Argus itself

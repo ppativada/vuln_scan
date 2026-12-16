@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 from argus import __version__
 from argus.api.deps import get_db, settings_dep
 from argus.core.config import Settings
-from argus.models import AnalysisJob, Project, Repository, RepositoryVersion
+from argus.models import (
+    AnalysisJob,
+    IndexStatus,
+    Project,
+    Repository,
+    RepositoryVersion,
+    SourceIndex,
+)
 from argus.schemas.api import ComponentHealth, HealthOut, StatsOut
 
 router = APIRouter(tags=["system"])
@@ -53,5 +60,11 @@ def stats(db: Session = Depends(get_db)) -> StatsOut:
         projects=db.scalar(select(func.count()).select_from(Project)) or 0,
         repositories=db.scalar(select(func.count()).select_from(Repository)) or 0,
         repository_versions=db.scalar(select(func.count()).select_from(RepositoryVersion)) or 0,
+        indexed_versions=db.scalar(
+            select(func.count())
+            .select_from(SourceIndex)
+            .where(SourceIndex.status == IndexStatus.READY)
+        )
+        or 0,
         jobs_by_status={k.value: v for k, v in by_status.items()},
     )

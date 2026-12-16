@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from argus import __version__
-from argus.api.routers import jobs, projects, repositories, system
+from argus.api.routers import jobs, projects, repositories, source_index, system
 from argus.core.config import get_settings
 from argus.core.logging import configure_logging
 
@@ -23,8 +23,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Project Argus API",
         version=__version__,
-        description="PHP vulnerability research platform. Milestone 1: projects, repository "
-        "ingestion and job monitoring.",
+        description="PHP vulnerability research platform. Milestones 1-2: projects, repository "
+        "ingestion, job monitoring and the PHP source index.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -57,7 +57,13 @@ def create_app() -> FastAPI:
         )
         return response
 
-    for r in (system.router, projects.router, repositories.router, jobs.router):
+    for r in (
+        system.router,
+        projects.router,
+        repositories.router,
+        source_index.router,
+        jobs.router,
+    ):
         app.include_router(r, prefix="/api/v1")
     return app
 

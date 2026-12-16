@@ -21,20 +21,41 @@ INGEST_STAGES: list[tuple[str, int]] = [
     ("finalize", 100),
 ]
 
+INDEX_STAGES: list[tuple[str, int]] = [
+    ("prepare", 3),
+    ("discover_files", 8),
+    ("parse", 60),
+    ("store_symbols", 72),
+    ("resolve_relationships", 88),
+    ("detect_frameworks", 93),
+    ("analyze_composer", 97),
+    ("finalize", 100),
+]
+
+STAGES: dict[JobType, list[tuple[str, int]]] = {
+    JobType.INGEST_REPOSITORY: INGEST_STAGES,
+    JobType.INDEX_SOURCE: INDEX_STAGES,
+}
+
 
 def now() -> datetime:
     return datetime.now(UTC)
 
 
 def create_ingest_job(
-    session: Session, project_id: uuid.UUID, repository_id: uuid.UUID, ref: str | None
+    session: Session,
+    project_id: uuid.UUID,
+    repository_id: uuid.UUID,
+    ref: str | None,
+    *,
+    index: bool = True,
 ) -> AnalysisJob:
     job = AnalysisJob(
         job_type=JobType.INGEST_REPOSITORY,
         status=JobStatus.QUEUED,
         project_id=project_id,
         repository_id=repository_id,
-        parameters={"ref": ref},
+        parameters={"ref": ref, "index": index},
         progress=0,
         cancel_requested=False,
     )
@@ -45,6 +66,46 @@ def create_ingest_job(
     session.add(job)
     session.flush()
     return job
+
+
+def create_index_job(
+    session: Session,
+    project_id: uuid.UUID,
+    repository_id: uuid.UUID,
+    repository_version_id: uuid.UUID,
+    *,
+    triggered_by: uuid.UUID | None = None,
+) -> AnalysisJob:
+    job = AnalysisJob(
+        job_type=JobType.INDEX_SOURCE,
+        status=JobStatus.QUEUED,
+        project_id=project_id,
+        repository_id=repository_id,
+        repository_version_id=repository_version_id,
+        parameters={"triggered_by_job": str(triggered_by) if triggered_by else None},
+        progress=0,
+        cancel_requested=False,
+    )
+    job.stages = [
+        AnalysisStage(name=name, position=i, status=StageStatus.PENDING)
+        for i, (name, _) in enumerate(INDEX_STAGES)
+    ]
+    session.add(job)
+    session.flush()
+    return job
+
+
+def active_index_job(session: Session, version_id: uuid.UUID) -> AnalysisJob | None:
+    """A queued or running indexing job for this version, if any."""
+    return session.scalar(
+        select(AnalysisJob)
+        .where(
+            AnalysisJob.job_type == JobType.INDEX_SOURCE,
+            AnalysisJob.repository_version_id == version_id,
+            AnalysisJob.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+        )
+        .limit(1)
+    )
 
 
 def get_job(session: Session, job_id: uuid.UUID) -> AnalysisJob | None:
@@ -131,4 +192,4 @@ def set_stage(
     ):
         stage.finished_at = now()
         if status in (StageStatus.SUCCEEDED, StageStatus.SKIPPED):
-            job.progress = dict(INGEST_STAGES)[name]
+            job.progress = dict(STAGES[job.job_type])[name]

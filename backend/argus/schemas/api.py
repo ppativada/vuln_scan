@@ -8,7 +8,15 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from argus.models import JobStatus, JobType, RefType, SourceType, StageStatus, VersionStatus
+from argus.models import (
+    IndexStatus,
+    JobStatus,
+    JobType,
+    RefType,
+    SourceType,
+    StageStatus,
+    VersionStatus,
+)
 
 T = TypeVar("T")
 
@@ -89,6 +97,13 @@ class RepositoryVersionOut(ORM):
     php_version_constraint: str | None
     composer_metadata: dict[str, Any] | None
     ingested_at: datetime | None
+    source_index: SourceIndexBrief | None = None
+
+
+class SourceIndexBrief(ORM):
+    status: IndexStatus
+    primary_framework: str | None
+    finished_at: datetime | None
 
 
 class IngestRequest(BaseModel):
@@ -96,6 +111,11 @@ class IngestRequest(BaseModel):
         default=None,
         max_length=255,
         description="Full 40-character commit SHA, tag, or branch. Omit for the remote HEAD.",
+    )
+    index: bool = Field(
+        default=True,
+        description="Queue PHP source indexing when ingestion succeeds (if the server has "
+        "ARGUS_INDEX_AFTER_INGEST enabled and the version isn't indexed yet).",
     )
 
 
@@ -150,4 +170,5 @@ class StatsOut(BaseModel):
     projects: int
     repositories: int
     repository_versions: int
+    indexed_versions: int = 0
     jobs_by_status: dict[str, int]

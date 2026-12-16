@@ -24,5 +24,8 @@ celery_app.conf.update(
     task_soft_time_limit=_settings.git_timeout_seconds * 3 - 30,
     broker_connection_retry_on_startup=True,
     worker_hijack_root_logger=False,
-    task_routes={"argus.ingest_repository": {"queue": "ingestion"}},
+    task_routes={
+        "argus.ingest_repository": {"queue": "ingestion"},
+        "argus.index_source": {"queue": "indexing"},
+    },
 )
